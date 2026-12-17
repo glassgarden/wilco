@@ -54,43 +54,45 @@ Engine_Wilco : CroneEngine {
 		^super.new(context, doneCallback);
 	}
 
-	// one radio link: preamp output in, (wet:, carrier:, lock:, pops:) out
-	*channel { arg pre, tuneK, shiftK, range, static, leak, i;
+	// one radio link: preamp output in, (wet:, carrier:, lock:, pops:) out.
+	// CPU: this runs twice per synth on a Pi, so the audio-rate graph is kept small: merged
+	// multiply-adds, control-rate pops, a sine for the ripple (see the notes in AGENTS.md).
+	*channel { arg pre, tuneK, shiftK, range, static, leak;
 		var sr = SampleRate.ir;
 		var lo = Select.kr(range, [700, 40]), hi = Select.kr(range, [11000, 20000]);
 		var f0 = lo * ((hi / lo) ** tuneK.clip(0, 1));
 		// the modulator: a linear VCO (4046-style) that stops at a floor when driven below zero
-		var f1 = (f0 * (1 + (pre * 0.45))).clip(5, 30000);
+		var f1 = pre.madd(f0 * 0.45, f0).clip(5, 30000);
 		// the receiver: centre, lock range (VCO span) and tracking bandwidth all follow SHIFT
 		var fc = 700 * ((11000 / 700) ** shiftK.clip(0, 1));
-		var k = fc * 0.5;
-		var u = (f1 - fc) / k;                          // normalised offset; |u| <= 1 is lockable
-		var ul = OnePole.ar(u, exp(-2pi * fc * 0.7 / sr)); // the loop's tracking response
+		var k = fc * 0.5, invK = k.reciprocal;
+		var u = f1.madd(invK, fc.neg * invK);               // (f1 - fc) / k; |u| <= 1 is lockable
+		var ul = OnePole.ar(u, exp(-2pi * fc * 0.7 / sr));  // the loop's tracking response
 		var locked = ul.clip(-1, 1);
-		var slip = Phasor.ar(0, (ul - locked) * k / sr, 0, 1); // beat outside the lock range
 		// static: phase noise, plus pops (one full cycle of phase slip in under 2 ms), more and
-		// more of them towards the edge of lock
-		var edge = ((ul.abs - 0.6) / 0.4).clip(0, 1);
-		var rate = (edge.squared * 40) + (static * (1 + (edge * 300)));
-		var trig = Dust.ar(rate);
-		var dir = (TRand.ar(-1, 1, trig) > 0) * 2 - 1;
-		var pop = EnvGen.ar(Env([0, 0, 1], [0, 1]), trig, timeScale: TRand.ar(0.0002, 0.0018, trig)) * dir;
-		var hiss = LPF.ar(WhiteNoise.ar, fc) * static.squared * 0.06;
-		// XOR phase comparator: in cycles, 0.25 is the centre of lock
-		var e = 0.25 + (locked * 0.25) + slip + hiss + pop;
-		var w = 1 - (1 - (2 * e.wrap(0, 1))).abs;     // comparator duty 0..1
-		var v = (2 * w) - 1;
-		var ripple = Pulse.ar((2 * f1).clip(20, 19000), w.clip(0.02, 0.98)) * 2; // zero-mean
-		var demod = LPF.ar(v + (ripple * leak.squared), (fc * 0.8).min(9000));
-		demod = LeakDC.ar(LPF.ar(demod, 9000));
+		// more of them towards the edge of lock. The pops are decided at control rate: they start
+		// on a 1.3 ms block, which their own length hides.
+		var edge = ((A2K.kr(ul).abs - 0.6) * 2.5).clip(0, 1);
+		var trig = Dust.kr((edge.squared * 40) + (static * (1 + (edge * 300))));
+		var pop = EnvGen.ar(Env([0, 0, 1], [0, 1]), trig,
+			levelScale: TRand.kr(-1, 1, trig).sign, timeScale: TRand.kr(0.0002, 0.0018, trig));
+		var slip = Phasor.ar(0, (ul - locked) * (k / sr), 0, 1); // beat outside the lock range
+		var hiss = LFNoise1.ar(fc, static.squared * 0.025);
+		// XOR phase comparator, in cycles (0.25 is the centre of lock); v = 2 * duty - 1
+		var e = Sum4(locked.madd(0.25, 0.25), slip, hiss, pop);
+		var v = (1 - (2 * e.wrap(0, 1))).abs.madd(-2, 1);
+		// ripple: the comparator's square at twice the carrier, by its fundamental (the loop
+		// filter takes the rest): 4/pi sin(pi * duty) = 4/pi cos(pi/2 * v)
+		var ripple = SinOsc.ar((2 * f1).min(19000), 0, (v * 0.5pi).cos * (leak.squared * 4 / pi), v);
+		var demod = LeakDC.ar(LPF.ar(ripple, (fc * 0.8).min(9000)));
 		^(wet: demod, carrier: f1, lock: ul, pops: trig)
 	}
 
 	// the whole pedal, shared by this engine and the fx mod effect (FxWilco). It makes its own
 	// named controls (see the commands above, minus bypass and the sends); the caller gives the
-	// raw inputs and bypass (smoothed, or a constant) and gets back
+	// raw inputs and bypass (smoothed; nil for none, as the effect has) and gets back
 	// (out: stereo array, carrier:, lock:, crackle:, level:).
-	*rf { arg rawL, rawR, bypass = 0;
+	*rf { arg rawL, rawR, bypass;
 		var tune = \tune.kr(0.5), shift = \shift.kr(0.5), drive = \drive.kr(0.3);
 		var wet = \wet.kr(0.8), dry = \dry.kr(0), range = \range.kr(1), filter = \filter.kr(1);
 		var tSrc = \t_src.kr(1), tDepth = \t_depth.kr(0.1), tRate = \t_rate.kr(0.5), cv = \cv.kr(0);
@@ -101,7 +103,7 @@ Engine_Wilco : CroneEngine {
 		var sep = BinaryOpUGen('==', mode, 1).lag(0.05);   // inputs kept separate (wide)
 		var indep = (mode > 0).lag(0.05);                  // a link of its own on the right
 		var sum = rawL + rawR;
-		var srcs = [(sum * (1 - sep)) + (rawL * sep), (sum * (1 - sep)) + (rawR * sep)];
+		var srcs = [(rawL - sum).madd(sep, sum), (rawR - sum).madd(sep, sum)];
 
 		// the T input, summed with TUNE in knob units
 		var env = ((Amplitude.kr(sum, 0.01, 0.2).max(1e-6).ampdb + 54) / 48).clip(0, 1);
@@ -111,32 +113,42 @@ Engine_Wilco : CroneEngine {
 		var rangeK = (range.round - 1).clip(0, 1);
 		var g = (drive.lag(0.05).clip(0, 1) * 36).dbamp, b = 0.25;
 		// JFET-ish preamp: unity gain when clean, asymmetric soft clip when pushed
-		var preamp = { arg x; (((x * g) + b).tanh - b.tanh) / (1 - b.tanh.squared) };
+		var norm = (1 - b.tanh.squared).reciprocal;
+		var preamp = { arg x; x.madd(g, b).tanh.madd(norm, b.tanh.neg * norm) };
 		var taper = { arg kn; (kn.lag(0.05).clip(0, 1) * 1.25).squared };
+		// output gains: partial level makeup (DRIVE still gets louder, by half its gain in dB);
+		// the wet path is out of phase
+		var outG = g.sqrt.reciprocal * volume.lag(0.05).dbamp;
+		var dryG = taper.(dry) * outG, wetG = taper.(wet) * outG.neg;
 		var voice = filter.round.lag(0.05) - 1;
 		var spreadK = spread.lag(0.05) * 0.2 * indep;   // up to 0.2 of the SHIFT knob between the sides
 
 		var links = 2.collect { arg i;
 			var pre = LeakDC.ar(preamp.(srcs[i]));
 			var side = (i * 2) - 1;                        // L -1, R +1
-			var l = this.channel(pre, tuneK, shiftK + (side * spreadK * 0.5), rangeK, static.lag(0.1), leak.lag(0.1), i);
-			var w = l[\wet] * -1;                           // the wet path is out of phase
-			w = (w * (1 - voice)) + (LPF.ar(LPF.ar(HPF.ar(HPF.ar(w, 300), 300), 3000), 3000) * voice * 1.4);
-			// partial level makeup: DRIVE still gets louder, but by half its gain in dB
-			l[\out] = ((pre * taper.(dry)) + (w * taper.(wet))) * g.sqrt.reciprocal * volume.lag(0.05).dbamp;
+			var l = this.channel(pre, tuneK, shiftK + (side * spreadK * 0.5), rangeK, static.lag(0.1), leak.lag(0.1));
+			var w = l[\wet];
+			// voice filter, 12 dB/oct each side (gentler than 2 x 2 poles, so no makeup), crossfaded in
+			w = (LPF.ar(HPF.ar(w, 300), 3000) - w).madd(voice, w);
+			l[\out] = pre.madd(dryG, w * wetG);
 			l
 		};
 		var outL = links[0][\out];
-		var outR = (outL * (1 - indep)) + (links[1][\out] * indep);
-		var dryOut = srcs;
-		var final = ([outL, outR] * (1 - bypass)) + (dryOut * bypass);
+		var outR = (links[1][\out] - outL).madd(indep, outL);
+		var final = [outL, outR];
 		var pops = links[0][\pops] + (links[1][\pops] * indep);
+		var wetL = links[0][\wet];
+		if(bypass.notNil) {
+			final = [(outL - srcs[0]).madd(1 - bypass, srcs[0]), (outR - srcs[1]).madd(1 - bypass, srcs[1])];
+		};
 		^(
 			out: final,
 			carrier: A2K.kr(links[0][\carrier]),
 			lock: A2K.kr(links[0][\lock]),
-			crackle: LagUD.kr(A2K.kr(Trig1.ar(pops, 0.03)), 0, 0.25),
-			level: Amplitude.kr(links[0][\wet], 0.01, 0.15)
+			crackle: LagUD.kr(Trig1.kr(pops, 0.03), 0, 0.25),
+			// the wet level for the screens, from one sample per control block (cheaper than
+			// following every sample; the screens draw at 30 fps)
+			level: LagUD.kr(A2K.kr(wetL).abs, 0.01, 0.15)
 		)
 	}
 

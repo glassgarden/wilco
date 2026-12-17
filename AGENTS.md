@@ -10,11 +10,10 @@ the radio reply). Keep Fairfield's name only in the README credit.
 
 ## Status (2026-12-17)
 
-- v1.0.0, written and verified offline only: the engine compiles, NRT renders behave per scenario
-  (below), and the Lua harnesses and the fx mod checks pass (both v1 frameworks and the vehka rack).
-- **Not yet run on hardware.** Unknowns: CPU on the shield (desktop NRT ≈ 0.4 s per synth per minute
-  of audio; expect ~6–12 % of a Pi core, unmeasured), and whether the defaults and ranges feel right
-  with real sources. The user tests by ear and reports; tune from their notes.
+- Runs on the user's norns shield (vehka/fx rack), script and MODS page (live telemetry) both
+  confirmed working. The user tests by ear and reports; tune from their notes.
+- CPU: as a rack insert with no script, the first version showed ~26 % in the norns monitor (scsynth
+  ~16 % in top). The DSP was then cut by ~45 % (see "CPU" below); not yet re-measured on the device.
 
 ## Files
 
@@ -49,7 +48,7 @@ trace.
 | SHIFT: accuracy of tracking, sometimes a filter, near-same control as TUNE   | receiver centre `fc` 700 Hz–11 kHz; lock half-range `K = 0.5·fc`; tracking pole `0.7·fc`; loop LPF `0.8·fc` (so SHIFT also sets bandwidth) |
 | T: CV summed with TUNE                                                       | `t_src` off/lfo/envelope/crow in 1 × `t_depth`, added in knob units before the exp map               |
 | wet path intentionally out of phase; dry cancels the original                | wet × −1; wet/dry taper `(k·1.25)²` (unity at 0.8)                                                   |
-| F: voice filter ~300 Hz–3 kHz on wet                                          | 2×HPF 300 + 2×LPF 3k, ×1.4, crossfaded                                                               |
+| F: voice filter ~300 Hz–3 kHz on wet                                          | HPF 300 + LPF 3k (12 dB/oct each), no makeup, crossfaded                                             |
 | noise, pop, crackle, squeal; RFI/EMI approximator                            | `static` (phase noise + pops), lock-edge pops always, out-of-lock beat, `leak` (carrier ripple)      |
 | (extra)                                                                      | `field` mono / wide / mono > wide (option order PSET-stable, append only), `spread`, `volume`, `bypass`, fx sends, dry monitor |
 
@@ -62,11 +61,29 @@ feed-forward, using the linearised first-order loop:
 - XOR phase comparator in cycles: `e = 0.25 + locked/4 + slip + hiss + pop`; duty `w = 1 − |1 − 2·wrap(e)|`;
   demod `v = 2w − 1` (= `locked` in lock: linear in the middle, folding at the edges).
 - Out of lock: `slip = Phasor((ul − locked)·K)`, the phase slipping at the beat frequency → whistles.
-- Pops: `Dust` triggers a full ±1-cycle phase ramp in 0.2–1.8 ms (invisible once done: the comparator is
-  periodic). Rate `edge²·40 + static·(1 + edge·300)`, `edge` = how close `|ul|` is to 1.
-- Ripple: `Pulse.ar(2·f1, w) · 2 · leak²`. `Pulse.ar` is zero-mean at every width (checked), so
-  it's pure ripple and the DC is `v`.
-- Then the loop LPF, a 9 kHz LPF and LeakDC.
+- Pops: `Dust.kr` triggers a full ±1-cycle phase ramp (`EnvGen.ar`) of 0.2–1.8 ms (invisible once done:
+  the comparator is periodic). Rate `edge²·40 + static·(1 + edge·300)`, `edge` = how close `|ul|` is to 1
+  (from `A2K`). Pops start on a control block (1.3 ms), hidden by their length.
+- Hiss: `LFNoise1.ar(fc) · static² · 0.025`.
+- Ripple: the comparator's pulse at 2·f1 by its fundamental, `4/π·sin(π·duty) = 4/π·cos(π/2·v)`, as a
+  `SinOsc` (the loop LPF removes the rest), times `leak²`.
+- Then the loop LPF (`min(0.8·fc, 9 kHz)`) and LeakDC.
+
+### CPU
+
+`*channel` runs twice per synth (both sides, even in mono: SC can't skip a branch). Measured with
+NRT on the desktop (16 instances × 60 s, guitar-ish input, static 0.3): 6.0 s → 3.3 s. Relative
+UGen costs from a micro-benchmark (ms per copy per 30 s): `Pulse.ar` 8.6, `EnvGen.ar`+`Dust.ar` 8.1,
+`Amplitude.kr` on audio 4.6, `LPF.ar` with an audio-rate cutoff 4.6, `OnePole.ar` 3.9, `HPF`/`LPF` 3.6,
+`tanh` 3.5, `Dust.ar` 3.5, `Phasor` 2.8, `LeakDC` 2.7, `LFPulse` 2.7, `SinOsc` 2.5, `WhiteNoise` 2.6,
+an audio-rate binary op ~1; control-rate UGens ~0.1. What was done: ripple `Pulse` → `SinOsc`
+fundamental; pops decided at control rate; voice filter 4 → 2 filters; the redundant 9 kHz LPF
+dropped; white noise + LPF → `LFNoise1`; maths merged into `madd`/`Sum4` with control-rate gains (the
+wet inversion folded into the wet gain); the effect passes no bypass (`*rf` skips that mix when
+`bypass` is nil); the screens' level is one sample per block (`A2K`) through `LagUD`, not
+`Amplitude.kr`. Tried and dropped: folding the pops into the beat phasor (no measurable gain, and it
+fixed the pop length). Traps: `Dust` impulses have random heights (use `trig > 0` if the height
+matters); keep the audio-rate graph small when adding anything per channel.
 
 Polls (Lua polls them at 30 Hz): `wilco_carrier` (left f1, Hz), `wilco_lock` (left `ul`; |x| < 1 = in
 lock), `wilco_crackle` (pop activity 0..1), `wilco_level` (left wet amplitude).
