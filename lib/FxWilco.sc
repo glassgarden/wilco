@@ -72,7 +72,7 @@ FxWilco {
 
 	// The rack's unit: it supplies the I/O, dry/wet, bypass and fades
 	*rackField { arg in;
-		var r = Engine_Wilco.rf(in[0], in[1]);
+		var r = Engine_Wilco.rf(in[0], in[1], 0);
 		this.tele(r);
 		^r[\out]
 	}
@@ -83,7 +83,7 @@ FxWilco {
 	addSynthdefs {
 		SynthDef(\fxWilco, { arg inBus, outBus;
 			var in = In.ar(inBus, 2);
-			var r = Engine_Wilco.rf(in[0], in[1]);
+			var r = Engine_Wilco.rf(in[0], in[1], 0);
 			this.class.tele(r); // a class method: this is the plugin instance here
 			Out.ar(outBus, r[\out]);
 		}).add;
