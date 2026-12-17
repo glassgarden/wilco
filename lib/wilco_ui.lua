@@ -148,7 +148,10 @@ end
 -- the received signal: a calm wave when locked, rough with static, a zig-zag whistle out of lock
 function UI:draw_scope(link)
   local b, y0, snow = link.off, UI.SCOPE_Y, self.snow
-  local amp = b and 0 or math.min(4.5, 0.6 + self.vis.level * 12)
+  -- the wet level in dB: -54 dBFS rests at a faint ripple, -6 dBFS fills the band (a linear
+  -- scale left real instruments, around 0.05, as a flat line)
+  local db = 20 * math.log(math.max(self.vis.level, 1e-6), 10)
+  local amp = b and 0 or 0.5 + util.clamp((db + 54) / 48, 0, 1) * 4.5
   local whistle = not b and math.abs(self.vis.lock) >= 1
   screen.level(b and 2 or (whistle and 7 or 10))
   for x = 0, W - 1, 2 do
@@ -158,7 +161,7 @@ function UI:draw_scope(link)
     else
       y = y0 + math.sin(x * 0.18 + self.phase) * amp
     end
-    y = y + (math.random() * 2 - 1) * snow * 4
+    y = util.clamp(y + (math.random() * 2 - 1) * snow * 4, y0 - 6, y0 + 6)
     if x == 0 then screen.move(x, y) else screen.line(x, y) end
   end
   screen.stroke()
