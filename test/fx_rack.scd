@@ -15,6 +15,7 @@ check.("no v1 legacy unit", FxUnit.all[\fx_wilco].isNil);
 check.("no auto params from the SC side (Lua declares them)", unit.notNil and: { unit.specs.isEmpty });
 def = unit.buildDef;
 check.("def builds: " ++ def.name, def.notNil);
+check.("telemetry: SendReply in the unit def", def.notNil and: { def.children.any { arg u; u.isKindOf(SendReply) } });
 src = SynthDef(\src, { arg out = 0;
 	var env = Decay2.ar(Impulse.ar(1.0), 0.01, 0.8);
 	var sig = SinOsc.ar(440) * (0.15 + (env * 0.35));

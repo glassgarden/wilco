@@ -11,12 +11,17 @@
 //   sonocircuit fork: FxSetup.sendGroup, \FxReplacer (inBus/outBus), replacer after the effect
 //   sixolet original: ~sendAGroup/~sendBGroup, \replacer (in/out), effect at the head
 //
+// Telemetry for the SYSTEM > MODS page (lib/mod_menu.lua): while the page is open it sets the
+// effect's tele control to 1, and the effect sends its readings (carrier Hz, lock, crackle, level)
+// 25 times a second; *relay forwards them to matron as /fx_wilco/tele, like the rack's meters.
+// tele is 0 otherwise, so nothing is sent while the page is closed.
+//
 // The effect never bypasses itself: the fx mod's insert dry/wet does the mixing, and a send's
 // return is added to the dry signal already on the main bus. Engine_Wilco's controls take the
 // Lua param values as they are, so nothing needs converting here.
 
 FxWilco {
-	classvar setup;
+	classvar setup, relay;
 	var <syn, <slot, <params, <replacer, <drywet;
 
 	*new {
@@ -38,6 +43,7 @@ FxWilco {
 			Class.initClassTree(rack);
 			\FxRack.asClass !? { |r| Class.initClassTree(r) };
 			rack.register(\wilco, { arg in; this.rackField(in) }, (title: "wilco", tail: 0.1));
+			StartUp.add { this.relay };
 			^this
 		};
 		setup = \FxSetup.asClass;
@@ -45,12 +51,30 @@ FxWilco {
 			// FxSetup.initClass resets its plugin list, so it must run before we register
 			Class.initClassTree(setup);
 			setup.register(this.new);
+			StartUp.add { this.relay };
 		};
+	}
+
+	// the effect's readings, while tele is on
+	*tele { arg r;
+		SendReply.kr(Impulse.kr(25) * (\tele.kr(0) > 0), '/wilco_tele',
+			[r[\carrier], r[\lock], r[\crackle], r[\level]]);
+	}
+
+	// server -> matron, for the mods page
+	*relay {
+		var matron = NetAddr("127.0.0.1", 10111);
+		relay.free;
+		relay = OSCFunc({ arg msg;
+			matron.sendMsg('/fx_wilco/tele', msg[3], msg[4], msg[5], msg[6]);
+		}, '/wilco_tele').fix;
 	}
 
 	// The rack's unit: it supplies the I/O, dry/wet, bypass and fades
 	*rackField { arg in;
-		^Engine_Wilco.rf(in[0], in[1], 0)[\out]
+		var r = Engine_Wilco.rf(in[0], in[1], 0);
+		this.tele(r);
+		^r[\out]
 	}
 
 	subPath { ^"/fx_wilco" }
@@ -59,7 +83,9 @@ FxWilco {
 	addSynthdefs {
 		SynthDef(\fxWilco, { arg inBus, outBus;
 			var in = In.ar(inBus, 2);
-			Out.ar(outBus, Engine_Wilco.rf(in[0], in[1], 0)[\out]);
+			var r = Engine_Wilco.rf(in[0], in[1], 0);
+			this.class.tele(r); // a class method: this is the plugin instance here
+			Out.ar(outBus, r[\out]);
 		}).add;
 	}
 

@@ -32,7 +32,7 @@ wilco mutes the system **monitor** level while it runs, because the engine suppl
 ## The screen
 
 - **Dial:** the needle is the carrier, so it wobbles as you play. The shaded window is the receiver's lock range, set by SHIFT. You hear your signal clearly with the needle inside the window. At the window's edges you get crackle. Outside it, you get whistles.
-- **Signal bars and status:** _roger that_ (clean lock), _say again?_ (losing it), _...ksshh_ (no lock), _off air_ (bypassed). The status shows TUNE's frequency while you turn E1.
+- **Signal bars and status:** _roger_ (clean lock), _say again?_ (losing it), _...ksshh_ (no lock), _off air_ (bypassed). The status shows TUNE's frequency while you turn E1.
 - **Scope:** a calm wave when locked. Static makes it rough, and it turns into a zig-zag when the receiver whistles.
 - **Panel:** the five knobs, the R and F switches, and the LED.
 
@@ -78,7 +78,7 @@ Your settings are saved when you leave the script (or put norns to sleep) and re
 
 ## Tips
 
-- Start with TUNE and SHIFT together (the defaults), then nudge TUNE until the status flickers between _roger that_ and _say again?_. That's where the crackle lives.
+- Start with TUNE and SHIFT together (the defaults), then nudge TUNE until the status flickers between _roger_ and _say again?_. That's where the crackle lives.
 - Turn up DRIVE to make your playing dynamics push it in and out of lock.
 - A slow T LFO with a small depth is a radio drifting off station.
 - WET and DRY together, voice filter on: a scooped, hollow broadcast.
@@ -93,7 +93,7 @@ wilco is also an effect for the [fx mod](https://splines.cc/guides/fx/), so you 
    - **insert**: processes the script's whole output, and **dry/wet** appears.
    - **send a** / **send b**: processes only what the script sends to that bus. The return is added to the dry sound.
 
-For quick access, open **SYSTEM > MODS > WILCO** while a script runs. **E2** picks a control (SLOT, TUNE, SHIFT, DRIVE, WET, DRY, MIX, RANGE, FILTER), **E3** changes it, **K3** flips the voice filter, and **K2** goes back. The dial shows where TUNE sits against the lock window. It edits the same params as the PARAMS group, so PSETs and MIDI mapping still work.
+For quick access, open **SYSTEM > MODS > WILCO** while a script runs. It has the script's radio dial, signal meter and scope, live: the needle follows the effect's carrier and the meter its lock, as long as the effect is in a slot and the page is open. **E2** picks a control (SLOT, TUNE, SHIFT, DRIVE, WET, DRY, MIX, RANGE, FILTER), **E3** changes it, **K3** flips the voice filter, and **K2** goes back. With the slot at _none_ the page reads _off air_. It edits the same params as the PARAMS group, so PSETs and MIDI mapping still work.
 
 The group has every control above except bypass, the dry monitor and the sends. T source offers _off_, _lfo_ and _envelope_: crow belongs to the host script. The effect's settings are saved in the host script's PSETs, but they aren't restored when a script starts. Each script load starts with the defaults and the slot at _none_.
 

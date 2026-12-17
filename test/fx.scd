@@ -7,7 +7,7 @@ var dir = thisProcess.argv[0];
 var variant = thisProcess.argv[1] ? "fork";
 var fails = 0;
 var check = { arg what, ok; ("% %".format(if(ok) { "OK  " } { "FAIL" }, what)).postln; if(ok.not) { fails = fails + 1 } };
-var fx, def, src, score, opts;
+var fx, def, src, score, opts, tele;
 
 fork {
 	// the fork has no getter for the plugin list
@@ -39,6 +39,15 @@ fork {
 	// the effect alone, full wet, on a pulsed 440 Hz tone
 	def = SynthDescLib.global[\fxWilco].def;
 	check.("synthdef \\fxWilco added", def.notNil);
+	check.("telemetry: SendReply and a tele control in the def",
+		def.children.any { arg u; u.isKindOf(SendReply) } and: { SynthDescLib.global[\fxWilco].controlNames.includes(\tele) });
+	// the relay: a reply from the server comes out at matron's port as /fx_wilco/tele
+	thisProcess.openUDPPort(10111);
+	tele = nil;
+	OSCFunc({ arg msg; tele = msg }, '/fx_wilco/tele', recvPort: 10111);
+	NetAddr.localAddr.sendMsg('/wilco_tele', 1001, -1, 2800.0, 0.25, 0.0, 0.1);
+	0.3.wait;
+	check.("telemetry relayed to matron: " ++ tele, tele.notNil and: { tele[1] == 2800.0 and: { tele[4].equalWithPrecision(0.1, 1e-6) } });
 	src = SynthDef(\src, { arg out = 4;
 		var env = Decay2.ar(Impulse.ar(1.0), 0.01, 0.8);
 		var sig = SinOsc.ar(440) * (0.15 + (env * 0.35));

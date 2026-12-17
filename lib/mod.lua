@@ -17,7 +17,8 @@ if not util.file_exists(_path.code .. 'fx/lib/fx.lua') then
 elseif not mods.is_enabled('fx') then
   unavailable = { 'needs the fx mod:', 'enable fx, then restart' }
 end
-mods.menu.register(NAME, require(NAME .. '/lib/mod_menu')(unavailable))
+local page = require(NAME .. '/lib/mod_menu')(unavailable)
+mods.menu.register(NAME, page)
 if unavailable then
   print(NAME .. ': ' .. table.concat(unavailable, ' ') .. '; the wilco effect is off')
   return {}
@@ -55,6 +56,9 @@ local DECL = {
 -- SC side: the native unit \wilco (FxWilco.rackField). Param IDs are fx_wilco_<id>.
 if Fx.register then
   local unit = Fx.register { name = 'wilco', title = 'fx wilco', params = DECL }
+  -- the mods page's live readings: tele is a control of the unit's synth, not a param
+  local core = require 'fx/lib/core'
+  page.telemetry = function(on) core.set('wilco', 'tele', on and 1 or 0) end
   print(NAME .. ': registered with the fx rack')
   return unit
 end
@@ -65,6 +69,8 @@ local FxWilco = Fx:new { subpath = SUBPATH }
 local function send(key, val)
   osc.send({ 'localhost', 57120 }, SUBPATH .. '/set', { key, val })
 end
+
+page.telemetry = function(on) send('tele', on and 1 or 0) end
 
 -- every param here except the slot's own pair, so they can be banged after the script's init
 local ids = {}

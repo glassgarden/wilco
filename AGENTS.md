@@ -24,7 +24,8 @@ lib/wilco_engine.lua    params (specs, formatters, actions → engine), panel ta
 lib/Engine_Wilco.sc     Engine_Wilco : CroneEngine; *channel (one radio link), *rf (the whole pedal, shared); SynthDef \wilco_rf
 lib/FxWilco.sc          the fx mod effect (\fxWilco v1 plugin, duck-typed; native \wilco unit on the vehka rack)
 lib/mod.lua             the fx mod effect's Lua side: the "fx wilco" group (DECL table shared by v1 and rack)
-lib/mod_menu.lua        SYSTEM > MODS > WILCO page (static dial + knobs)
+lib/wilco_ui.lua        the dial, signal meter/status and scope: shared by the script and the MODS page
+lib/mod_menu.lua        SYSTEM > MODS > WILCO page (the same dial, live from telemetry, + knobs)
 test/run_tests.sh       offline suite (see Testing)
 ```
 
@@ -83,12 +84,22 @@ handling, `script_post_init` hook `fx wilco post init` (sorts after `_fx mod pos
 `Fx.register` with a native `\wilco` unit. The group has 17 params (slot, slot dry/wet, 15 controls).
 The effect's T source has no crow option (the host script owns crow). MODS page K3 flips the voice filter.
 
+**Live MODS page.** Both effect defs carry `FxWilco.tele`: `SendReply.kr(Impulse.kr(25) · (tele > 0),
+'/wilco_tele', [carrier, lock, crackle, level])`. `FxWilco.relay` (an OSCFunc added with `StartUp.add`
+when a framework is found) forwards each reply to matron (127.0.0.1:10111) as `/fx_wilco/tele`, like
+the rack's `/fx/meter`. The page's `init` calls `menu.telemetry(true)` (set by `lib/mod.lua`: rack →
+`core.set('wilco', 'tele', 1)`, v1 → `/fx_wilco/set tele 1`) and chains `osc.event` (it belongs to the
+script: chain, re-check on each input, restore on `deinit` only if still ours). Every reading ticks the
+shared UI and redraws, so there's no timer. No reading for 0.5 s → on input, the page "settles" on what
+TUNE and SHIFT imply (`snap` tick). `deinit` sends `tele 0`. `tele` is not a Lua param. In
+`addSynthdefs` (an instance method) it's `this.class.tele`: `this.tele` broke the v1 def once.
+
 ## UI
 
 - E1 = TUNE (always). E2/E3 = lit pair; K2 cycles pages SHIFT·DRIVE / WET·DRY / RANGE·FILTER; K3 = bypass.
 - Dial (log scale of the current range): needle = polled carrier (smoothed ×0.5/frame), off-scale →
   arrow; shaded window = left receiver's lock range (`shift − spread·0.1` in the stereo modes).
-- Status word: TUNE Hz for 1.5 s after E1, else `...ksshh` (|lock| ≥ 1), `roger that` (quality > 0.55),
+- Status word: TUNE Hz for 1.5 s after E1, else `...ksshh` (|lock| ≥ 1), `roger` (quality > 0.55),
   `say again?`; `off air` bypassed. Signal bars = smoothed quality `(1 − u²)(1 − 0.6·crackle)`.
 - Scope band: sine with amplitude from level; zig-zag when out of lock; jitter + snow pixels from `snow`.
 - Rendering: `clock.run` at 30 fps → `tick()` + global `redraw()`.

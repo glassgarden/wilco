@@ -3,6 +3,7 @@
 -- usage: lua mod_rack_harness.lua <norns core dir> <project dir> <vehka fx checkout>
 local CORE, PROJ, FX = arg[1], arg[2], arg[3]
 math.pow = math.pow or function(a, b) return a ^ b end
+_norns = { get_time = function() return 100, 0 end }
 package.path = CORE .. '/lua/?.lua;' .. CORE .. '/lua/lib/?.lua;' .. CORE .. '/lua/core/?.lua;' .. package.path
 util = require 'lib/util'
 tab = require 'lib/tabutil'
@@ -83,6 +84,9 @@ for i = 1, 9 do
   for d = 1, 200 do menu.enc(3, -1) end
 end
 menu.key(3, 1)
+osc_out = {}
+menu.init(); assert(last_set('tele') == 1, 'rack telemetry not switched on')
+menu.deinit(); assert(last_set('tele') == 0, 'rack telemetry not switched off')
 print('OK mods menu on the rack: slot places the unit, MIX is fx_wilco_mix')
 os.execute('rm -rf "' .. CODE .. '" "' .. DATA .. '"')
 print('OK rack harness')

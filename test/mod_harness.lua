@@ -2,6 +2,8 @@
 -- usage: lua mod_harness.lua <norns core dir> <project dir> <fx mod checkout> [preview out dir]
 local CORE, PROJ, FX, OUT = arg[1], arg[2], arg[3], arg[4]
 math.pow = math.pow or function(a, b) return a ^ b end
+NOW = 100
+_norns = { get_time = function() return math.floor(NOW), math.floor((NOW % 1) * 1e6) end }
 package.path = CORE .. '/lua/?.lua;' .. CORE .. '/lua/lib/?.lua;' .. CORE .. '/lua/core/?.lua;' .. package.path
 util = require 'lib/util'
 tab = require 'lib/tabutil'
@@ -18,6 +20,9 @@ package.path = CODE .. '?.lua;' .. package.path
 
 local osc_out = {}
 osc = { send = function(to, path, args) osc_out[#osc_out + 1] = { path, args[1], args[2] } end }
+-- the script's own osc handler, which the page must chain and give back
+local script_osc = {}
+local function script_event(path) script_osc[#script_osc + 1] = path end
 local hooks = {}
 local enabled = { fx = true }
 local menu, exited, redraws = nil, 0, 0
@@ -150,6 +155,40 @@ assert(params:get('fx_wilco_filter') ~= f, 'K3 should flip the voice filter')
 params:set('fx_wilco_slot', 4); params:set('fx_wilco_tune', 0.6); params:set('fx_wilco_shift', 0.45)
 menu.enc(2, -10); menu.enc(2, 1)
 draw('menu_tune')
+
+-- live: opening the page turns telemetry on and chains osc.event; readings redraw the page
+osc.event = script_event
+osc_out = {}
+menu.init()
+assert(osc_out[1][1] == '/fx_wilco/set' and osc_out[1][2] == 'tele' and osc_out[1][3] == 1, 'telemetry not switched on')
+assert(osc.event ~= script_event, 'osc.event not chained')
+osc.event('/some/script/path', {}); assert(script_osc[1] == '/some/script/path', 'script osc not passed on')
+params:set('fx_wilco_tune', 0.5); params:set('fx_wilco_shift', 0.5)
+local r0 = redraws
+math.randomseed(3)
+for i = 1, 40 do
+  NOW = NOW + 0.04
+  osc.event('/fx_wilco/tele', { 2780 * (1 + 0.2 * math.sin(i * 0.7)), 0.15 + 0.1 * math.sin(i * 0.7), 0, 0.25 })
+end
+assert(redraws - r0 == 40, 'each reading should redraw')
+assert(#script_osc == 1, 'telemetry leaked to the script')
+local live = draw('menu_live')
+assert(live:find('roger'), 'locked readings should say roger: ' .. live)
+for i = 1, 40 do NOW = NOW + 0.04; osc.event('/fx_wilco/tele', { 9000, 2.4, 0.3, 0.3 }) end
+assert(draw('menu_nolock'):find('ksshh'), 'out of lock should say so')
+-- the still view: no readings for a while, then an input settles the page on what TUNE/SHIFT imply
+NOW = NOW + 2
+menu.enc(3, 1)
+assert(draw():find('roger'), 'still view at tune = shift should be locked')
+params:set('fx_wilco_slot', 1); menu.enc(2, 0)
+assert(draw('menu_off'):find('off air'), 'slot none is off air')
+osc_out = {}
+menu.deinit()
+assert(osc_out[1][2] == 'tele' and osc_out[1][3] == 0, 'telemetry not switched off')
+assert(osc.event == script_event, 'osc.event not given back')
+local n = redraws
+osc.event('/fx_wilco/tele', { 1000, 0, 0, 0 }); assert(redraws == n, 'closed page redrew')
+print('OK live page: telemetry on/off, osc.event chained and restored, still view')
 print('OK mods menu: ' .. redraws .. ' redraws, ' .. draw())
 os.execute('rm -rf "' .. CODE .. '"')
 print('OK mod harness')
