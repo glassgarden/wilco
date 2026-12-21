@@ -121,8 +121,10 @@ TUNE and SHIFT imply (`snap` tick). `deinit` sends `tele 0`. `tele` is not a Lua
 ## Testing
 
 ```bash
-FX_RACK=../fx-vehka-v2 test/run_tests.sh [path/to/norns-checkout] [tag]   # defaults: ../norns, v2.9.4
+FX_RACK=../fx-vehka-v2 test/run_tests.sh [path/to/norns-checkout] ["tag ..."]   # defaults: ../norns, "v2.9.4 origin/main"
 ```
+
+The Lua stages (core export, script harness, fx v1 and rack harnesses) run once per core: stable v2.9.4 and master (`origin/main`, 3.x) by default, each with a fresh data folder; the previews and SuperCollider stages use the first. A ref missing from the checkout is skipped (`git fetch` in ../norns). The owner's norns follows master (2026-12-21).
 
 1. `luac -p`; `harness.lua` against the real paramset (bangs, raw engine values, E1 fine step and full
    sweeps, pages, crow stream/scale/clamp/release, 600 clock frames, session round-trip with bypass
@@ -139,4 +141,4 @@ FX_RACK=../fx-vehka-v2 test/run_tests.sh [path/to/norns-checkout] [tag]   # defa
    unit, clean render, volume −6 dB halves RMS exactly (0.124 → 0.062).
 
 Environment: local Lua is 5.5 (harnesses shim `math.pow`); Python deps through `uv run --with`.
-Target stable 260102 / v2.9.4. The noseda skill (`.claude/skills/noseda`) holds the norns conventions.
+Target stable 260102 / v2.9.4 and master (3.x), which the owner's norns follows. The noseda skill (`.claude/skills/noseda`) holds the norns conventions.
