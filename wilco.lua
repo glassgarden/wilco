@@ -19,6 +19,7 @@
 engine.name = 'Wilco'
 
 local wilco = include('lib/wilco_engine')
+local session = include('lib/session')
 local UI = include('lib/wilco_ui')
 
 -- layout (the dial and scope sit where lib/wilco_ui puts them)
@@ -44,7 +45,8 @@ local ui = UI.new(wilco)
 local ui_clock
 local polls = {}
 
--- session: every setting is saved on exit and restored on the next start, in its own file
+-- session: every setting of the script is saved on exit and restored on the next start, in its own
+-- file; norns' own params (reverb, compressor...) aren't (lib/session.lua)
 -- (not a numbered PSET, and it doesn't touch the PSET menu's "last" pointer)
 local function session_file() return norns.state.data .. 'session.pset' end
 local session_ready = false   -- only save after a complete init
@@ -204,10 +206,10 @@ local function start_polls()
 end
 
 function init()
-  wilco.add_params()
+  session.track(wilco.add_params)
   -- startup policy: restore the last session if there is one, else defaults; then apply once.
   -- bypass always starts off, so the script never loads silently bypassed
-  if util.file_exists(session_file()) then params:read(session_file(), true) end
+  session.read(session_file())
   params:set('wilco_bypass', 0, true)
   params:bang()
   session_ready = true
@@ -224,7 +226,7 @@ end
 
 function cleanup()
   -- params still exist here (core resets them after cleanup); SLEEP runs this too
-  if session_ready then params:write(session_file()) end
+  if session_ready then session.write(session_file()) end
   if ui_clock then clock.cancel(ui_clock); ui_clock = nil end
   for _, p in ipairs(polls) do p:stop() end
   polls = {}
